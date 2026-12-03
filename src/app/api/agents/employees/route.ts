@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes, createHash } from "node:crypto";
 import { requireApiRole, createServiceSupabaseClient } from "@/lib/supabase/server";
 import { SCOPE_BY_VALUE } from "@/lib/data/agent-scopes";
+import { reviewScopeConflict } from "@/lib/data/research-review";
 
 // ---------------------------------------------------------------------------
 // POST /api/agents/employees — hire an AI employee.
@@ -79,6 +80,10 @@ export async function POST(request: Request) {
       { error: `Not a real permission: ${unknown.join(", ")}` },
       { status: 400 },
     );
+  }
+  const conflict = reviewScopeConflict(scopes);
+  if (conflict) {
+    return NextResponse.json({ error: conflict }, { status: 400 });
   }
 
   const svc = createServiceSupabaseClient();

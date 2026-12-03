@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyMachineToken } from "@/lib/auth/machine";
 import {
+  OWNER_CHAT_APPROVAL,
+  REVIEW_TOOLS,
+  agentNameFromUserId,
+  machineMayUse,
+  reviewDenialMessage,
+} from "@/lib/data/research-review";
+import {
   createServiceSupabaseClient,
   requireApiAccess,
 } from "@/lib/supabase/server";
@@ -436,6 +443,7 @@ async function executeTool(
         suggestionId: p.suggestion_id,
         orgId: organizationId,
         userId,
+        ...delegatedReview(userId),
       });
     }
 
@@ -446,6 +454,7 @@ async function executeTool(
         orgId: organizationId,
         userId,
         reason: p.reason,
+        ...delegatedReview(userId),
       });
     }
 
@@ -456,6 +465,7 @@ async function executeTool(
         orgId: organizationId,
         userId,
         editedPayload: p.edited_payload,
+        ...delegatedReview(userId),
       });
     }
   }
@@ -492,44 +502,25 @@ async function selectMany(
   return data ?? [];
 }
 
-// Which scope each tool needs when the caller is a machine (a bot with a
-// tri_mc_ badge). Humans with a session are unaffected. Tools absent from
-// this map are never available to machines — notably anything that would
-// ACCEPT or REJECT a suggestion, which stays a human decision.
-const TOOL_SCOPE: Record<string, string> = {
-  // reads — an agent must be able to check what already exists before proposing
-  get_project: "research.read",
-  get_research_context: "research.read",
-  list_projects: "research.read",
-  list_chain_nodes: "research.read",
-  list_buyer_contacts: "research.read",
-  list_project_notes: "research.read",
-  list_research_sources: "research.read",
-  list_research_suggestions: "research.read",
-  // evidence logging — a researcher must be able to record the sources it
-  // checked, including dead ends. Scout hit this on his first real run:
-  // three source writes were rejected because the tool was missing here.
-  log_research_source: "research.suggestion.create",
-  // proposals — everything lands in the pending queue for human review
-  propose_chain_node: "research.suggestion.create",
-  propose_buyer_contact: "research.suggestion.create",
-  propose_package_opportunity: "research.suggestion.create",
-  propose_note: "research.suggestion.create",
-};
+// A badge's user id is `agent:<credential>`. That name, plus the basis, is
+// what accept/reject write onto the suggestion. A person's session has a
+// real user id and leaves these unset.
+function delegatedReview(userId: string): {
+  reviewedByAgent?: string;
+  reviewBasis?: string;
+} {
+  const name = agentNameFromUserId(userId);
+  if (!name) return {};
+  return { reviewedByAgent: name, reviewBasis: OWNER_CHAT_APPROVAL };
+}
 
-// A badge scoped to propose implicitly may read — you cannot avoid
-// duplicates without first checking what is already there.
-function machineMayUse(
-  scopes: string[],
-  toolName: string,
-): boolean {
-  const needed = TOOL_SCOPE[toolName];
-  if (!needed) return false;
-  if (scopes.includes("admin")) return true;
-  if (scopes.includes(needed)) return true;
-  return (
-    needed === "research.read" && scopes.includes("research.suggestion.create")
-  );
+function auditOutput(toolName: string, output: unknown, credential: string | null) {
+  if (!credential || !REVIEW_TOOLS.has(toolName)) return { output };
+  return {
+    output,
+    reviewed_by: credential,
+    review_basis: OWNER_CHAT_APPROVAL,
+  };
 }
 
 export async function POST(request: Request) {
@@ -588,12 +579,7 @@ export async function POST(request: Request) {
   }
 
   if (machine && !machineMayUse(machine.scopes, String(toolName))) {
-    return rpcError(
-      id,
-      -32003,
-      `Credential "${machine.name}" is not allowed to use ${String(toolName)}. ` +
-        "Accepting or rejecting suggestions is a human decision.",
-    );
+    return rpcError(id, -32003, reviewDenialMessage(machine.name, String(toolName)));
   }
 
   try {
@@ -604,7 +590,7 @@ export async function POST(request: Request) {
       agentName: machine ? machine.name : "mcp_client",
       toolName,
       inputJson: toolArgs,
-      outputJson: { output },
+      outputJson: auditOutput(String(toolName), output, machine ? machine.name : null),
       projectId,
       success: true,
     });
@@ -617,7 +603,7 @@ export async function POST(request: Request) {
       agentName: machine ? machine.name : "mcp_client",
       toolName: String(toolName),
       inputJson: toolArgs,
-      outputJson: {},
+      outputJson: auditOutput(String(toolName), {}, machine ? machine.name : null),
       projectId,
       success: false,
       errorMessage: message,

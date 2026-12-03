@@ -1,6 +1,11 @@
 import { createServiceSupabaseClient } from "@/lib/supabase/server";
 import { createProjectPackage } from "@/lib/data/project-packages";
 import type { ChainRole } from "@/lib/data/contractor-chain-shared";
+import {
+  OWNER_CHAT_APPROVAL,
+  agentNameFromUserId,
+  userIdOrNull,
+} from "@/lib/data/research-review";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -35,6 +40,10 @@ export type ResearchSuggestionRow = {
   final_record_id: string | null;
   reviewed_at: string | null;
   reviewed_by_user_id: string | null;
+  /** Credential name when a badge reviewed the row. Null for a person. */
+  reviewed_by_agent?: string | null;
+  /** owner_chat_approval when that badge acted on the owner's chat approval. */
+  review_basis?: string | null;
   created_at: string;
 };
 
@@ -149,7 +158,9 @@ export async function logAiToolCall(params: {
 
   await svc.from("ai_tool_calls").insert({
     org_id: params.orgId,
-    user_id: params.userId,
+    // A badge's user id is `agent:<name>`, which is not an auth.users id.
+    // The credential stays on agent_name. A bad uuid would drop the whole row.
+    user_id: userIdOrNull(params.userId),
     agent_name: params.agentName,
     tool_name: params.toolName,
     input_json: params.inputJson ?? {},
@@ -304,6 +315,48 @@ export async function listResearchSuggestions(
   return (data ?? []) as ResearchSuggestionRow[];
 }
 
+// A person reviews with an auth.users id. A badge reviews as `agent:<name>`
+// (or an explicit reviewedByAgent). The person id stays null for a badge so
+// the uuid foreign keys are not given a credential name.
+function reviewActor(params: {
+  userId: string;
+  reviewedByAgent?: string | null;
+  reviewBasis?: string | null;
+}): {
+  userId: string | null;
+  agent: string | null;
+  basis: string | null;
+} {
+  const userId = userIdOrNull(params.userId);
+  const agent =
+    params.reviewedByAgent?.trim() || agentNameFromUserId(params.userId) || null;
+  return {
+    userId,
+    agent,
+    basis: agent ? params.reviewBasis?.trim() || OWNER_CHAT_APPROVAL : null,
+  };
+}
+
+function reviewColumns(actor: { userId: string | null; agent: string | null; basis: string | null }) {
+  // Person reviews omit the new columns so an unapplied migration still
+  // accepts from Approvals. A badge review always names the credential.
+  if (!actor.agent) return { reviewed_by_user_id: actor.userId };
+  return {
+    reviewed_by_user_id: actor.userId,
+    reviewed_by_agent: actor.agent,
+    review_basis: actor.basis,
+  };
+}
+
+function reviewWriteError(message: string): Error {
+  if (/reviewed_by_agent|review_basis/.test(message)) {
+    return new Error(
+      "Cannot record who reviewed this suggestion until migration 059_research_suggestion_review.sql is applied.",
+    );
+  }
+  return new Error(message);
+}
+
 // ── Accept a suggestion — writes payload into final table ────────────────────
 
 export async function acceptResearchSuggestion(params: {
@@ -311,6 +364,10 @@ export async function acceptResearchSuggestion(params: {
   orgId: string;
   userId: string;
   editedPayload?: Record<string, unknown>;
+  /** Credential name when a badge is carrying the owner's decision. */
+  reviewedByAgent?: string | null;
+  /** Why that badge may decide. Defaults to owner_chat_approval. */
+  reviewBasis?: string | null;
 }): Promise<{ ok: boolean; finalRecordId?: string }> {
   const svc = createServiceSupabaseClient();
   if (!svc) throw new Error("Database unavailable");
@@ -352,6 +409,7 @@ export async function acceptResearchSuggestion(params: {
   const payload = params.editedPayload ?? row.payload_json;
   const now = new Date().toISOString();
   const finalStatus = params.editedPayload ? "edited_and_accepted" : "accepted";
+  const actor = reviewActor(params);
 
   let finalRecordId: string | undefined;
 
@@ -369,8 +427,15 @@ export async function acceptResearchSuggestion(params: {
     const companyName = String(payload.company ?? "").trim();
     let companyId: string | null = null;
 
-    if (companyName && companyName.toLowerCase() !== "unknown" && companyName !== "?") {
-      // Create or find company in CRM
+    if (
+      actor.userId &&
+      companyName &&
+      companyName.toLowerCase() !== "unknown" &&
+      companyName !== "?"
+    ) {
+      // Create or find company in CRM. This path uses the person's session.
+      // A badge has no session, so it records the company name on the chain
+      // node and does not open a CRM company row.
       const { createCompany, searchAndFilterCompanies } = await import("./companies");
       const existingCompanies = await searchAndFilterCompanies(row.org_id, { search: companyName });
       const exactMatch = existingCompanies.find(c => c.name.toLowerCase() === companyName.toLowerCase());
@@ -378,7 +443,7 @@ export async function acceptResearchSuggestion(params: {
       if (exactMatch) {
         companyId = exactMatch.id;
       } else {
-        const result = await createCompany(row.org_id, params.userId, {
+        const result = await createCompany(row.org_id, actor.userId, {
           name: companyName,
           company_status: "research",
           priority: "medium",
@@ -405,9 +470,9 @@ export async function acceptResearchSuggestion(params: {
         rationale: row.evidence_text.substring(0, 500),
         sort_order: ROLE_ORDER[normalizedRole],
         notes: null,
-        created_by: params.userId,
+        created_by: actor.userId,
       },
-      params.userId
+      actor.userId ?? undefined
     );
 
     if (!inserted) {
@@ -429,7 +494,7 @@ export async function acceptResearchSuggestion(params: {
         linkedin_url: payload.linkedin_url ? String(payload.linkedin_url) : null,
         buyer_role: payload.role_reason ? String(payload.role_reason) : null,
         notes: row.evidence_text.substring(0, 1000),
-        created_by: params.userId,
+        created_by: actor.userId,
       })
       .select("id")
       .maybeSingle();
@@ -464,7 +529,7 @@ export async function acceptResearchSuggestion(params: {
         await queueReachabilityJob({
           buyerContactId: finalRecordId,
           orgId: row.org_id,
-          userId: params.userId ?? null,
+          userId: actor.userId,
         });
       } catch (error) {
         console.error("queueReachabilityJob on accept:", error);
@@ -514,13 +579,13 @@ export async function acceptResearchSuggestion(params: {
     .update({
       status: finalStatus,
       reviewed_at: now,
-      reviewed_by_user_id: params.userId,
+      ...reviewColumns(actor),
       edited_payload_json: params.editedPayload ?? null,
       final_record_id: finalRecordId ?? null,
     })
     .eq("id", params.suggestionId);
 
-  if (updateErr) throw new Error(updateErr.message);
+  if (updateErr) throw reviewWriteError(updateErr.message);
 
   return { ok: true, finalRecordId };
 }
@@ -532,6 +597,8 @@ export async function rejectResearchSuggestion(params: {
   orgId: string;
   userId: string;
   reason: string;
+  reviewedByAgent?: string | null;
+  reviewBasis?: string | null;
 }): Promise<{ ok: boolean }> {
   const svc = createServiceSupabaseClient();
   if (!svc) throw new Error("Database unavailable");
@@ -549,17 +616,18 @@ export async function rejectResearchSuggestion(params: {
     throw new Error(`Suggestion is already ${suggestion.status}`);
   }
 
+  const actor = reviewActor(params);
   const { error: updateErr } = await svc
     .from("research_suggestions")
     .update({
       status: "rejected",
       rejection_reason: params.reason.substring(0, 1000),
       reviewed_at: new Date().toISOString(),
-      reviewed_by_user_id: params.userId,
+      ...reviewColumns(actor),
     })
     .eq("id", params.suggestionId);
 
-  if (updateErr) throw new Error(updateErr.message);
+  if (updateErr) throw reviewWriteError(updateErr.message);
   return { ok: true };
 }
 

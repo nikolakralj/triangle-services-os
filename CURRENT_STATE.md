@@ -1,5 +1,16 @@
 # Current state
 
+## Research suggestion review — 3 December 2026
+
+The owner's assistant badge `triangle_grokbot` may accept, edit-and-accept,
+and reject research suggestions on `/api/mcp` when it holds
+`research.suggestion.review` and does not also hold
+`research.suggestion.create`. Scout stays unable to. A review by that badge
+writes `reviewed_by_agent` and `review_basis = owner_chat_approval` on the
+suggestion, and the same pair on `ai_tool_calls`. Migration
+`059_research_suggestion_review.sql` is written and not applied. No token was
+minted.
+
 ## Candidate import — 20 November 2026
 
 Hanna's badge (`worker.propose`) can file up to 50 people with

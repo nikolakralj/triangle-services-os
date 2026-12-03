@@ -113,9 +113,28 @@ history.
 | Scope | Allows |
 | --- | --- |
 | `mission.work` | Reading and working mission steps, asking colleagues, reporting back |
-| `research.read`, `research.suggestion.create` | Reading research context and filing findings |
+| `research.read`, `research.suggestion.create` | Reading research context and filing findings. Cannot accept or reject them |
+| `research.suggestion.review` | Accept, edit-and-accept, or reject a research suggestion after the owner approved that decision in chat. Never combine it with `research.suggestion.create` |
 | `worker.propose` | The CV queue, candidate / availability proposals on a mission, and `POST /api/agent/candidates` |
 | `job_intake.ingest` | Sending mailbox messages into Job Intake |
+
+The owner's assistant reviews research suggestions with its own badge,
+`triangle_grokbot`, scope `research.suggestion.review` only. Scout stays on
+`research.suggestion.create` and cannot accept its own suggestions. Apply
+`059_research_suggestion_review.sql` before the first review, or the accept
+fails while trying to record who decided. Mint it yourself:
+
+```bash
+node scripts/create-machine-credential.mjs triangle_grokbot research.suggestion.review "Grok Bot" "Owner's assistant"
+```
+
+The token is printed once. Put it only in the assistant bot's MCP connection
+for `triangle-research` (`Authorization: Bearer` against
+`https://triangle-services-os.vercel.app/api/mcp`). Do not commit it, do not
+paste it into chat, and do not put it in Vercel or in `.env.local` — this
+repository is public. Triangle stores only the SHA-256 hash on
+`machine_credentials`. There is no new Triangle env var. Do not give this
+badge `MCP_API_KEY` or `research.suggestion.create`.
 
 Revoking takes effect immediately, with no redeploy:
 

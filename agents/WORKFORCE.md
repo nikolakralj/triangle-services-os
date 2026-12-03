@@ -1,6 +1,6 @@
 # Triangle workforce model
 
-**Updated:** 15 September 2026
+**Updated:** 3 December 2026
 
 This file explains how runtime business agents fit the actual product. Product
 and coding agents must also follow `SOFTWARE_AGENT_INSTRUCTIONS.md`.
@@ -29,10 +29,20 @@ authority.
 | Work report | agent inbox result/message and `agent_runs` |
 | Manager report | compact domain-case recommendation derived from the work report; worker detail remains auditable |
 | Proposal | `agent_findings` or `research_suggestions` |
-| Manager sign-off | human-only Approvals and domain transition |
+| Manager sign-off | Approvals. Research suggestions may also be signed off by the owner's assistant badge after a chat approval. Every other transition stays a person |
 | Experience | accepted/rejected work plus real commercial/delivery outcomes |
 | Hiring | instance + role file + minimum scopes + provider binding + review path |
 | Firing | retire instance + revoke credentials; preserve history |
+
+## Delegated research review
+
+`triangle_grokbot` is the owner's assistant, not a fourth employee who decides
+alone. Scope `research.suggestion.review` lets that badge accept,
+edit-and-accept, or reject a research suggestion after the owner has approved
+the decision in chat (3 December 2026). The suggestion records the credential
+in `reviewed_by_agent` and `review_basis = owner_chat_approval`. The same
+badge cannot file suggestions. Scout cannot hold the scope. Minting and where
+the token lives are in `docs/operations/DEPLOY.md`.
 
 ## The one memory rule
 
@@ -70,7 +80,7 @@ The database currently has three active identities:
 - researches public sources, contractor chains, buyer routes, and work suited
   to attached workers/packages;
 - reports evidence-backed findings;
-- does not contact anyone or approve its own work;
+- does not contact anyone or approve its own work. `research.suggestion.review` is not on this badge;
 - works on its own Grok bot, woken by Triangle; there is no in-app OpenAI
   stand-in.
 

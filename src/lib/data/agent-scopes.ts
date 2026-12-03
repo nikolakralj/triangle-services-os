@@ -2,8 +2,10 @@
 // judge. Scope names are the contract with the API; these descriptions are
 // how someone decides whether to grant one.
 //
-// Deliberately small. Every scope here is a thing an agent can do without a
-// human in the loop, so the list should stay short enough to read.
+// Deliberately small. Most scopes are things an agent can do without a human
+// in the loop. research.suggestion.review is the exception: it carries a
+// decision the owner already made in chat, and it must never sit on the
+// badge that filed the suggestion.
 
 export interface ScopeSpec {
   value: string;
@@ -27,6 +29,13 @@ export const AGENT_SCOPES: ScopeSpec[] = [
     description:
       "File companies, contacts and package opportunities against a project. They land in Approvals; the agent cannot accept its own.",
     suggestedFor: ["scout"],
+  },
+  {
+    value: "research.suggestion.review",
+    label: "Review research suggestions",
+    description:
+      "Accept, correct-and-accept, or reject a research suggestion after the owner has approved that decision in chat. Never grant this to the badge that files suggestions.",
+    suggestedFor: [],
   },
   {
     value: "job_intake.ingest",
