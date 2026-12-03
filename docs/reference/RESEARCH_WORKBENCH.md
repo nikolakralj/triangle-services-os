@@ -109,11 +109,20 @@ Suggestion tools:
 - `propose_package_opportunity`
 - `propose_note`
 
-Review tools:
+Review tools (a person in the app, or the `triangle_grokbot` badge with
+`research.suggestion.review` — not Scout):
 
 - `accept_research_suggestion`
 - `reject_research_suggestion`
 - `edit_and_accept_research_suggestion`
+
+Scout's badge (`research.suggestion.create`) can propose and cannot accept,
+edit-and-accept, or reject. A badge that holds both scopes is refused. A
+review by `triangle_grokbot` writes `reviewed_by_agent` and
+`review_basis = owner_chat_approval` on the suggestion (migration
+`059_research_suggestion_review.sql`) and the same pair on the `ai_tool_calls`
+row. The person column `reviewed_by_user_id` stays empty, because a badge is
+not an `auth.users` id.
 
 ## Research Rules
 

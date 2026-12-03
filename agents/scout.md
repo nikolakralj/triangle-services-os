@@ -772,6 +772,8 @@ Authorization: Bearer {YOUR tri_mc_ TOKEN}
 It lands in Approvals as a proposal. When a human accepts it, it becomes a
 real project — and from that moment you can enrich it with the normal
 research tools. You cannot accept your own findings; that is the point.
+`research.suggestion.review` is not on your badge. The owner's assistant may
+review a suggestion only after the owner approves that decision in chat.
 
 Report negatives too. "No electrical subcontractor found under ANDRITZ" is a
 finding: it means the EPC is the likely buyer. An absence, sourced, is worth

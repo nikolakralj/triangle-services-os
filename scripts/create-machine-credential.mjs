@@ -9,6 +9,7 @@
 //   node scripts/create-machine-credential.mjs triangle_bob_nikola job_intake.ingest,mission.work
 //   node scripts/create-machine-credential.mjs triangle_bob_ralph  job_intake.ingest,mission.work
 //   node scripts/create-machine-credential.mjs triangle_scout     research.suggestion.create
+//   node scripts/create-machine-credential.mjs triangle_grokbot  research.suggestion.review "Grok Bot" "Owner's assistant"
 //
 // Revoke one:
 //   node scripts/create-machine-credential.mjs --revoke <name>
@@ -61,6 +62,11 @@ const scopes = (b ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const [, , , , displayName, roleTitle, emoji] = process.argv;
 if (!name || scopes.length === 0) {
   console.error("Usage: node scripts/create-machine-credential.mjs <name> <scope>[,scope...] [displayName] [roleTitle] [emoji]");
+  process.exit(1);
+}
+if (scopes.includes("research.suggestion.review") && scopes.includes("research.suggestion.create")) {
+  console.error("A badge that files suggestions cannot also accept or reject them.");
+  console.error("Mint triangle_grokbot with research.suggestion.review only. Leave triangle_scout unchanged.");
   process.exit(1);
 }
 

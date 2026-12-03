@@ -36,6 +36,8 @@ const SCOPE_LABEL: Record<string, string> = {
   "job_intake.ingest": "process incoming job emails",
   "mission.work": "work own mission and assignment steps",
   "research.suggestion.create": "propose research findings for review",
+  "research.suggestion.review":
+    "review research suggestions after the owner approves in chat",
   admin: "full access",
 };
 
